@@ -130,3 +130,56 @@ fn defaults_that_have_one_winner_still_export() {
         }
     }
 }
+
+/// odoo's pipeline (enact ISSUES C15): `test_lint` narrows the default `tests` list its
+/// addon comprehension gives every component, `#jobs` iterates the components, and the
+/// stage's select reads a job name through it. The list conflict is the error; the
+/// select only fails because the job name disjunct it reads was eliminated. cue names
+/// the list and its lengths, so cue-rs reports the conflict at its own path, not at
+/// the select that reached it through a reference.
+#[test]
+fn a_conflict_read_through_a_reference_is_reported_where_it_arose() {
+    let error = eval_to_json(
+        r#"
+pipeline: workflows: ci: stages: [{select: ["lint"]}]
+pipeline: #Pipeline & {
+	components: {
+		for n in ["test_lint"] {
+			(n): {
+				target_scope: tests: ["\(n)/tests/**/test_*.py", "\(n)/migrations/tests/test_*.py", "\(n)/upgrades/tests/test_*.py"]
+				jobs: pylint: tasks: [{name: "TestPyLint"}]
+			}
+		}
+		test_lint: target_scope: tests: ["test_lint/tests/test_[!p]*.py", "test_lint/tests/test_p[!y]*.py"]
+	}
+}
+#Selector: {component: string, job: string}
+#Filter: string | #Selector
+#Workflow: stages?: [...{select?: [...#Filter]}]
+#Pipeline: {
+	components?: [string]: {...}
+	#jobs: {
+		for s in ["lint", "test"] {(s): s}
+		for _, c in components for k, v in c {
+			if k == "jobs" for n, _ in v {(n): n}
+		}
+	}
+	#jobName: or([for k, _ in #jobs {k}])
+	workflows?: [string]: #Workflow & {
+		stages?: [...{
+			select?: [...(#jobName | #Selector)]
+			...
+		}]
+		...
+	}
+}
+"#,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("pipeline.components.test_lint.target_scope.tests: ")
+            && error.contains("list lengths"),
+        "{error}"
+    );
+}

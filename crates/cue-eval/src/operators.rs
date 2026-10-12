@@ -1,5 +1,5 @@
 //! Concrete operand selection and scalar operations, independent of lexical evaluation.
-use crate::value::{BottomKind, NumberKind, Value, ValueArena, ValueId};
+use crate::value::{BottomKind, BottomReason, NumberKind, Value, ValueArena, ValueId};
 use cue_syntax::ast::{BinaryOp, SelectorField, UnaryOp};
 use num_bigint::BigInt;
 use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
@@ -244,6 +244,9 @@ pub(crate) enum Concrete {
     Incomplete(String),
     /// A definite error.
     Error(String),
+    /// A definite error the value read, which keeps its identity: a literal
+    /// failing on it fails with it, and export reports it where it arose.
+    Failed(BottomReason),
 }
 
 pub(crate) fn concrete(arena: &mut ValueArena, id: ValueId) -> Concrete {
@@ -255,7 +258,7 @@ pub(crate) fn concrete(arena: &mut ValueArena, id: ValueId) -> Concrete {
         Some(Value::Bottom(reason)) if reason.kind == BottomKind::Incomplete => {
             Concrete::Incomplete(reason.message.clone())
         }
-        Some(Value::Bottom(reason)) => Concrete::Error(reason.message.clone()),
+        Some(Value::Bottom(reason)) => Concrete::Failed(reason.clone()),
         Some(Value::RecursiveRef { name, .. }) => {
             Concrete::Pending(format!("{name} not evaluated yet"))
         }

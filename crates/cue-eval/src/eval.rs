@@ -5,8 +5,8 @@ use crate::relaxation::RelaxationLoop;
 use crate::scope::ScopeFrame;
 use crate::unify::{push_branch, unify};
 use crate::value::{
-    BottomKind, Bound, Conjunct, DisjunctionBranch as ValueBranch, FieldEntry, Imports,
-    StructValue, Thunk, ThunkEnv, Value, ValueArena, ValueId,
+    BottomKind, BottomReason, Bound, Conjunct, DisjunctionBranch as ValueBranch, FieldEntry,
+    Imports, StructValue, Thunk, ThunkEnv, Value, ValueArena, ValueId,
 };
 use cue_syntax::ast::*;
 use std::collections::{HashMap, HashSet};
@@ -39,6 +39,11 @@ pub enum EvalError {
     /// evaluation error the loop should give up on. Same wording on purpose.
     #[error("Evaluation error: {0}")]
     Unresolved(String),
+    /// A definite failure a clause read (a `for` source, an `if` guard, a
+    /// dynamic label). The literal holding the clause fails with this very
+    /// failure, so export can report it where it arose.
+    #[error("Evaluation error: {}", .0.message)]
+    Failed(BottomReason),
 }
 
 pub struct Evaluator {
@@ -425,6 +430,7 @@ impl Evaluator {
             Concrete::Pending(message) => Err(EvalError::Unresolved(message)),
             Concrete::Incomplete(message) => Ok(Clause::Incomplete(message)),
             Concrete::Error(message) => Err(EvalError::Evaluation(message)),
+            Concrete::Failed(reason) => Err(EvalError::Failed(reason)),
         }
     }
 
@@ -454,6 +460,7 @@ impl Evaluator {
             Concrete::Pending(message) => Err(EvalError::Unresolved(message)),
             Concrete::Incomplete(message) => Ok(Clause::Incomplete(message)),
             Concrete::Error(message) => Err(EvalError::Evaluation(message)),
+            Concrete::Failed(reason) => Err(EvalError::Failed(reason)),
         }
     }
 
@@ -482,6 +489,7 @@ impl Evaluator {
                 "key value of dynamic field must be concrete: {message}"
             ))),
             Concrete::Error(message) => Err(EvalError::Evaluation(message)),
+            Concrete::Failed(reason) => Err(EvalError::Failed(reason)),
         }
     }
 
@@ -531,6 +539,7 @@ impl Evaluator {
             Err(EvalError::Evaluation(m)) => {
                 return Ok(Err(self.arena.bottom_of(BottomKind::Conflict, m)));
             }
+            Err(EvalError::Failed(reason)) => return Ok(Err(self.arena.failed(reason))),
             other => other?,
         }
         // An undecided clause leaves the whole list undecided: the field
@@ -630,7 +639,17 @@ impl Evaluator {
         self.expr_depth += 1;
         let res = self.eval_expr_inner(expr);
         self.expr_depth = self.expr_depth.saturating_sub(1);
-        res
+        // A failure read through a reference arose elsewhere: export reports
+        // it there, as upstream does.
+        match expr {
+            Expr::Ident(_)
+            | Expr::DefIdent(_)
+            | Expr::HiddenIdent(_)
+            | Expr::HiddenDefIdent(_)
+            | Expr::Selector { .. }
+            | Expr::Index { .. } => res.map(|id| self.arena.borrow(id)),
+            _ => res,
+        }
     }
 
     /// Apply binary operator `op` of `expr` to its evaluated operands.
@@ -789,6 +808,7 @@ impl Evaluator {
                     Err(EvalError::Evaluation(message)) => {
                         Ok(self.arena.bottom_of(BottomKind::Conflict, message))
                     }
+                    Err(EvalError::Failed(reason)) => Ok(self.arena.failed(reason)),
                     Err(error) => Err(error),
                 }
             }

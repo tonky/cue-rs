@@ -236,6 +236,15 @@ pub enum BottomKind {
 }
 
 impl BottomKind {
+    /// A definite error, which upstream reports where it arose: a reader of it
+    /// fails with it rather than with an error of its own.
+    pub fn is_definite(self) -> bool {
+        matches!(
+            self,
+            BottomKind::Conflict | BottomKind::Custom | BottomKind::Other
+        )
+    }
+
     /// Whether another pass of the relaxation loop might still resolve this.
     ///
     /// All four reference failures qualify, including the two upstream reports
@@ -255,7 +264,7 @@ impl BottomKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BottomReason {
     pub kind: BottomKind,
     pub message: String,
@@ -264,6 +273,24 @@ pub struct BottomReason {
     /// `#T & {o: timeout: "x"}` is bottom with path `o.timeout`, which export
     /// joins to the path it found the bottom at, as upstream reports it.
     pub path: Vec<String>,
+    /// Which failure this is: the arena numbers each bottom it builds, and a
+    /// copy (a holder collapsing into it, a reference reading it) keeps the
+    /// number. Export finds where a failure read elsewhere arose by it.
+    #[serde(default)]
+    pub failure: u64,
+    /// Read through a reference: the failure arose at another field, and
+    /// export reports it there (`a: b.c` with `b.c` in conflict is `b.c`'s
+    /// error, as upstream reports it), not where it was read.
+    #[serde(default)]
+    pub borrowed: bool,
+}
+
+/// The same failure, wherever it was read: which one it is and how it was
+/// reached are bookkeeping for export.
+impl PartialEq for BottomReason {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.message == other.message && self.path == other.path
+    }
 }
 
 impl fmt::Display for BottomReason {
@@ -831,6 +858,11 @@ pub struct ValueArena {
     /// b: #L.a}`) reads it on the next pass, as a regular field reads the
     /// partial its name is bound to.
     provisional: HashMap<ValueId, ValueId>,
+    /// How many bottoms were built: the last one's [`BottomReason::failure`].
+    failures: u64,
+    /// The copy [`Self::borrow`] made of each bottom a reference read. Weak,
+    /// like `strings`: rollback may remove a copy, so a hit is checked first.
+    borrowed: HashMap<ValueId, ValueId>,
 }
 
 #[derive(Debug, Clone)]
@@ -883,6 +915,8 @@ impl ValueArena {
             strings: HashMap::new(),
             defaults_chosen: 0,
             provisional: HashMap::new(),
+            failures: 0,
+            borrowed: HashMap::new(),
         }
     }
 
@@ -1116,11 +1150,54 @@ impl ValueArena {
     }
 
     pub fn bottom_of<S: Into<String>>(&mut self, kind: BottomKind, msg: S) -> ValueId {
+        self.failures += 1;
         self.alloc(Value::Bottom(BottomReason {
             kind,
             message: msg.into(),
             path: Vec::new(),
+            failure: self.failures,
+            borrowed: false,
         }))
+    }
+
+    /// The bottom of a literal whose clause read the failure `reason`: a
+    /// conflict, as one with only its message would be, that keeps the
+    /// failure's identity so export reports it where it arose.
+    pub(crate) fn failed(&mut self, mut reason: BottomReason) -> ValueId {
+        reason.kind = BottomKind::Conflict;
+        reason.path.clear();
+        self.alloc(Value::Bottom(reason))
+    }
+
+    /// Whether a reference read any failure: export only then looks for
+    /// where one arose.
+    pub(crate) fn has_borrowed(&self) -> bool {
+        !self.borrowed.is_empty()
+    }
+
+    /// `val` as a reference reads it: a definite bottom becomes a copy marked
+    /// [`BottomReason::borrowed`], so export reports the failure where it
+    /// arose. One copy per bottom, so a reader evaluated again reads the same
+    /// node and the relaxation loop sees nothing change. Anything else, and a
+    /// bottom carrying metadata (a recipe the evaluator replaces), is `val`.
+    pub(crate) fn borrow(&mut self, val: ValueId) -> ValueId {
+        let Some(Value::Bottom(reason)) = self.get(val) else {
+            return val;
+        };
+        if reason.borrowed || !reason.kind.is_definite() || self.metadata.contains_key(&val) {
+            return val;
+        }
+        let failure = reason.failure;
+        if let Some(&copy) = self.borrowed.get(&val)
+            && matches!(self.get(copy), Some(Value::Bottom(r)) if r.borrowed && r.failure == failure)
+        {
+            return copy;
+        }
+        let mut reason = reason.clone();
+        reason.borrowed = true;
+        let copy = self.alloc(Value::Bottom(reason));
+        self.borrowed.insert(val, copy);
+        copy
     }
 
     /// A bottom that collapses the struct or list holding it, reported at the

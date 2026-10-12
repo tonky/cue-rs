@@ -1,0 +1,2 @@
+pipeline.components.a.scope.tests: incompatible list lengths (2 and 3):
+    ./eliminated_disjunct_reference.cue:10:19

@@ -18,8 +18,8 @@ mod support;
 /// asserts they *still* differ, so a fix fails here and forces its entry out.
 const KNOWN_DIVERGENCES: &[(&str, &str)] = &[
     (
-        "conflict_after_incomplete.cue",
-        "cue reports the conflict at `t.a.b` before the incomplete `s.a.b`; cue-rs reports the first field it exports",
+        "list_element_reference.cue",
+        "a struct read through a reference shares its nodes: cue names the conflict where it arose (`b.c.e`), cue-rs at the first path export reaches it by (`a.0.e`)",
     ),
     (
         "def_for_adds_under_dynamic_nested_def.cue",
@@ -45,7 +45,7 @@ fn comprehension_sibling_reads_match_cue_export() {
 
 #[test]
 fn error_paths_match_cue_export() {
-    support::match_cue_export("error_paths", 16, KNOWN_DIVERGENCES);
+    support::match_cue_export("error_paths", 20, KNOWN_DIVERGENCES);
 }
 
 /// Reductions of upstream `disjunctions/issue3857` (issue3851 t2): a root

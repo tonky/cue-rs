@@ -1,0 +1,3 @@
+b.c.e: conflicting values 2 and 1:
+    ./list_element_reference.cue:2:17
+    ./list_element_reference.cue:2:21

@@ -63,6 +63,19 @@ path: `task.timeout: bound target type mismatch for int`, `l.0.o.timeout: ...`,
 list indexes dotted as upstream. Incomplete values keep `cannot export ... at
 'x.name'`.
 
+A failure is reported where it arose, not where it was read. Each bottom carries
+a `failure` number (kept by copies) and `borrowed` (read through a reference:
+`eval_expr` passes an identifier, selector or index result through
+`ValueArena::borrow`, one copy per bottom so passes see a stable id). A
+comprehension clause reading a failure (`for` source, `if` guard, dynamic label)
+fails its literal with that failure (`EvalError::Failed`), not a new bottom with
+its message. On a failed export, `export::report` walks the exported value
+(definitions and hidden fields too): a borrowed failure is reported where its
+unborrowed copy sits (`a: b.c` reports `b.c`), and any other failure gives way
+to a definite failure some value read - odoo's `select.0` failed only because
+the `#jobName` disjunct it read through `#jobs` was eliminated by a component's
+list conflict, which is the error cue names.
+
 ## Results
 
 - 65 + 17 fixtures. On master 68 of the 79 compared ones differ (verdict,
@@ -82,5 +95,6 @@ list indexes dotted as upstream. Incomplete values keep `cannot export ... at
   Not closedness; also on master and without definitions (follow_up.md).
 - **A definition's own error** is reported where it is used (`x.b`), not at the
   definition (`#P.b`): cue-rs does not check unused definitions (phase 10).
-- **Conflict after incomplete**: cue reports `t.a.b: conflicting values` before
-  the incomplete `s.a.b`; cue-rs reports the first field it exports.
+- **A struct read through a reference shares its nodes**: `a: [b.c]` with
+  `b: c: e: 1 & 2` reports `a.0.e` where cue reports `b.c.e`: only a bottom read
+  directly is marked, not one nested in a struct the reference read.
