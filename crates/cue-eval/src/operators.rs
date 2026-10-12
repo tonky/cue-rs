@@ -329,9 +329,14 @@ pub(crate) fn operand(arena: &mut ValueArena, mut id: ValueId) -> ValueId {
 /// A builtin argument: its default, and the defaults of list elements all the
 /// way down, so `list.Concat([l])` reads `l: *[1] | [...int]` as `[1]`. An
 /// element without a unique default is passed on as it is for the builtin
-/// to judge.
+/// to judge. A definition read before its declaration was evaluated is no
+/// argument yet: the call waits for it, as a selector on it does.
 pub(crate) fn argument(arena: &mut ValueArena, id: ValueId) -> ValueId {
     let id = operand(arena, id);
+    if let Some(Value::RecursiveRef { name, target: None }) = arena.get(id) {
+        let message = format!("{name} not evaluated yet");
+        return arena.bottom_of(BottomKind::Unresolved, message);
+    }
     let Some(Value::List { elements, ellipsis }) = arena.get(id) else {
         return id;
     };

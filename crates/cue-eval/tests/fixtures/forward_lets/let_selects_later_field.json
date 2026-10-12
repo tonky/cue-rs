@@ -1,0 +1,6 @@
+{
+  "jobs": {
+    "lint": "lint"
+  },
+  "s": "lint"
+}

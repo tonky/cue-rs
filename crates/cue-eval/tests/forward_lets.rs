@@ -7,8 +7,14 @@
 //! is retried by a later relaxation pass instead of keeping the pending value.
 //! Re-derivation after a merge derives a struct's lets in dependency order, so
 //! `let b = a2` above `let a2 = p` sees the merged `p` rather than the `a2`
-//! captured before the merge. The goldens come from cue v0.17.1; regenerate them
-//! with `regen.py` in `fixtures/forward_lets`.
+//! captured before the merge.
+//!
+//! A `let` bound to a definition declared below it (`let J = #jobs` above
+//! `#jobs: {...}`) first reads the definition's placeholder. The let waits for
+//! the definition like a field does, and anything that already holds the
+//! placeholder - another let, a selector, a builtin argument - reads the
+//! definition's value through it once it is evaluated. The goldens come from
+//! cue v0.17.1; regenerate them with `regen.py` in `fixtures/forward_lets`.
 
 mod support;
 
@@ -21,5 +27,5 @@ const KNOWN_DIVERGENCES: &[(&str, &str)] = &[(
 
 #[test]
 fn forward_lets_match_cue_export() {
-    support::match_cue_export("forward_lets", 30, KNOWN_DIVERGENCES);
+    support::match_cue_export("forward_lets", 44, KNOWN_DIVERGENCES);
 }

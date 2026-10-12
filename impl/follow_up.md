@@ -217,7 +217,9 @@ value its pass produced, an unresolved reference no longer collapses the struct
 that holds it, and a pass that refines a partial counts as progress - which is
 what lets a chain of them resolve a link at a time. A hidden field binds its
 partial the same way, and a definition's partial sits behind its placeholder
-(`ValueArena::provisional`). A recipe derived again after a merge reads its
+(`ValueArena::provisional`), its value once evaluated: a `let` above the
+definition waits for it, and whatever read the placeholder first reads through
+it (`tests/forward_lets.rs`). A recipe derived again after a merge reads its
 scope as it stands then (`ScopeFrame::current`), not as captured, and one still
 waiting on a reference keeps its field pending, then fails, instead of keeping
 what it generated before the merge (`tests/captured_scope.rs`).

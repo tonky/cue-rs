@@ -1,0 +1,6 @@
+{
+  "names": [
+    "lint=make lint",
+    "test=make test"
+  ]
+}

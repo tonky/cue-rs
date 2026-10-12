@@ -1,0 +1,2 @@
+out.extra: field not allowed:
+    ./let_of_later_definition_stays_closed.cue:2:11

@@ -920,16 +920,25 @@ impl ValueArena {
         }
     }
 
-    /// What a selector reads through a definition's placeholder while the
-    /// definition is still pending: its partial value, if a pass produced one.
+    /// What a reader reads through a definition's placeholder: its partial
+    /// value while the definition is still pending, if a pass produced one,
+    /// and the definition's value once it is evaluated. A reference that read
+    /// the placeholder before then - a `let` above the definition, or one let
+    /// reading another - still holds it, and must see the value too, as
+    /// unification already does.
     pub(crate) fn provisional(&self, placeholder: ValueId) -> Option<ValueId> {
-        if !self.is_placeholder(placeholder) {
-            return None;
+        match self.get(placeholder) {
+            Some(Value::RecursiveRef { target: None, .. }) => self
+                .provisional
+                .get(&placeholder)
+                .copied()
+                .filter(|&partial| self.get(partial).is_some()),
+            Some(Value::RecursiveRef {
+                target: Some(target),
+                ..
+            }) => Some(*target),
+            _ => None,
         }
-        self.provisional
-            .get(&placeholder)
-            .copied()
-            .filter(|&partial| self.get(partial).is_some())
     }
 
     pub(crate) fn set_provisional(&mut self, placeholder: ValueId, partial: Option<ValueId>) {

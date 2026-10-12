@@ -1,0 +1,3 @@
+y: non-concrete value int in operand to +:
+    ./let_of_later_definition_non_concrete.cue:3:4
+    ./let_of_later_definition_non_concrete.cue:4:9

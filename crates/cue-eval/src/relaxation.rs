@@ -675,7 +675,14 @@ impl<'a> RelaxationLoop<'a> {
                 // The binding is part of the literal's environment, so a field
                 // that reads it derives it again beside itself.
                 let val_id = self.eval.eval_expr(expr)?;
-                let is_unresolved = self.eval.arena.is_unresolved(val_id);
+                // A definition declared below the let reads as its placeholder,
+                // which stays a placeholder: the definition's own binding is
+                // replaced when it is evaluated, the let's copy is not. So it
+                // waits, as a field reading the definition does, and the next
+                // pass binds the definition's value (`let J = #jobs` above
+                // `#jobs: {...}`).
+                let is_unresolved =
+                    self.eval.arena.is_placeholder(val_id) || self.eval.arena.is_unresolved(val_id);
                 self.eval.insert_binding(ident, val_id);
                 Ok(!is_unresolved)
             }
