@@ -33,3 +33,23 @@ insta = { version = "1.42", features = ["yaml"] }
 walkdir = "2.5"
 wasm-bindgen = "0.2"
 serde-wasm-bindgen = "0.6"
+
+[profile.dev]
+opt-level = 0
+debug = "line-directives-only"
+split-debuginfo = "unpacked"
+incremental = false
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.test]
+opt-level = 0
+debug = "line-directives-only"
+split-debuginfo = "unpacked"
+incremental = false
+
+[profile.test.package."*"]
+opt-level = 2
+debug = false
