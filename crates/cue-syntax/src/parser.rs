@@ -455,6 +455,19 @@ impl<'a> Parser<'a> {
         decls.extend(std::mem::take(found).into_iter().map(Trivia::into_decl));
     }
 
+    /// Reads a `//` comment trailing on the same line after `after_elem`, if no token
+    /// precedes it on that line.
+    fn trailing_comment_after(&self, after_elem: usize) -> Option<String> {
+        let next_start = self
+            .tokens
+            .get(self.pos)
+            .map_or(self.source.len(), |(_, s)| s.start);
+        let gap = self.source.get(after_elem..next_start)?;
+        let first_line = gap.split('\n').next()?;
+        let at = first_line.find("//")?;
+        Some(first_line[at + 2..].trim_end_matches('\r').to_string())
+    }
+
     pub fn parse_expr_str(source: &'a str) -> Result<Expr, ParseError> {
         let mut parser = Parser::new(source)?;
         let expr = parser.parse_expr()?;
@@ -1571,22 +1584,22 @@ impl<'a> Parser<'a> {
             Token::LBracket => {
                 let form = self.list_form(&span);
                 let mut elements = Vec::new();
+                let mut element_trivia = Vec::new();
+                let mut trailing_trivia = Vec::new();
                 let mut ellipsis = None;
                 let mut open = false;
+                let mut pending = Vec::new();
 
-                while !self.match_token(&Token::RBracket) && !self.is_eof() {
+                while self.peek() != Some(&Token::RBracket) && !self.is_eof() {
+                    self.take_trivia(&mut pending);
                     if self.match_token(&Token::Comma) {
                         continue;
                     }
-                    if self.peek() == Some(&Token::KwFor) || self.peek() == Some(&Token::KwIf) {
-                        elements.push(self.parse_list_comprehension_body()?);
-                        self.match_token(&Token::Comma);
-                        if self.match_token(&Token::RBracket) {
-                            break;
-                        }
-                        continue;
+                    if self.peek() == Some(&Token::RBracket) || self.is_eof() {
+                        break;
                     }
                     if self.match_token(&Token::Ellipsis) {
+                        trailing_trivia.append(&mut pending);
                         let elem_type = if self.peek() == Some(&Token::RBracket) {
                             None
                         } else {
@@ -1594,13 +1607,46 @@ impl<'a> Parser<'a> {
                         };
                         ellipsis = elem_type;
                         open = true;
-                        self.match_token(&Token::Comma);
-                        self.expect(Token::RBracket)?;
+                        while self.match_token(&Token::Comma) {}
                         break;
                     }
-                    elements.push(self.parse_expr()?);
-                    self.match_token(&Token::Comma);
+                    let elem = if self.peek() == Some(&Token::KwFor)
+                        || self.peek() == Some(&Token::KwIf)
+                    {
+                        self.parse_list_comprehension_body()?
+                    } else {
+                        self.parse_expr()?
+                    };
+                    let mut after_elem = self.tokens[self.pos - 1].1.end;
+                    while self.match_token(&Token::Comma) {
+                        let comma_span = &self.tokens[self.pos - 1].1;
+                        if comma_span.start < comma_span.end {
+                            after_elem = comma_span.end;
+                        }
+                    }
+                    let trailing = self.trailing_comment_after(after_elem);
+                    if elements.is_empty() {
+                        while pending.first() == Some(&Decl::BlankLine) {
+                            pending.remove(0);
+                        }
+                    }
+                    elements.push(elem);
+                    element_trivia.push(ListElementTrivia {
+                        leading: std::mem::take(&mut pending),
+                        trailing,
+                    });
                 }
+                self.take_trivia(&mut pending);
+                trailing_trivia.append(&mut pending);
+                if elements.is_empty() {
+                    while trailing_trivia.first() == Some(&Decl::BlankLine) {
+                        trailing_trivia.remove(0);
+                    }
+                }
+                while trailing_trivia.last() == Some(&Decl::BlankLine) {
+                    trailing_trivia.pop();
+                }
+                self.expect(Token::RBracket)?;
                 // A comprehension is always an element of its list, even when it is the
                 // only one: `[[for x in s {x}]]` is a list holding one list, and the
                 // comprehension's yields are spliced into the brackets around it, never
@@ -1610,6 +1656,8 @@ impl<'a> Parser<'a> {
                     ellipsis,
                     open,
                     form,
+                    element_trivia,
+                    trailing_trivia,
                 }))
             }
             Token::LParen => {

@@ -293,6 +293,8 @@ pub fn fold_expr<F: Folder>(folder: &mut F, expr: Expr) -> Expr {
             ellipsis: l.ellipsis.map(|e| Box::new(folder.fold_expr(*e))),
             open: l.open,
             form: l.form,
+            element_trivia: l.element_trivia,
+            trailing_trivia: l.trailing_trivia,
         }),
         Expr::Unary { op, expr } => Expr::Unary {
             op,

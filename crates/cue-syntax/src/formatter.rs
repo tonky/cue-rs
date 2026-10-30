@@ -153,11 +153,12 @@ fn format_struct(s: &StructLit, out: &mut String, indent: usize, pad: &str) {
 /// Writes a list in the shape it was written in.
 fn format_list(l: &ListLit, out: &mut String, indent: usize, pad: &str) {
     let ellipsis = l.open.then_some(l.ellipsis.as_deref());
-    if l.elements.is_empty() && ellipsis.is_none() {
+    let has_trivia = l.has_trivia();
+    if l.elements.is_empty() && ellipsis.is_none() && !has_trivia {
         out.push_str("[]");
         return;
     }
-    if l.form == ListForm::Inline {
+    if l.form == ListForm::Inline && !has_trivia {
         out.push('[');
         for (i, elem) in l.elements.iter().enumerate() {
             if i > 0 {
@@ -179,10 +180,24 @@ fn format_list(l: &ListLit, out: &mut String, indent: usize, pad: &str) {
     }
     let inner = INDENT.repeat(indent + 1);
     out.push_str("[\n");
-    for elem in &l.elements {
+    for (i, elem) in l.elements.iter().enumerate() {
+        if let Some(trivia) = l.element_trivia.get(i) {
+            for decl in &trivia.leading {
+                write_decl(decl, out, indent + 1, &inner);
+                out.push('\n');
+            }
+        }
         out.push_str(&inner);
         format_expr(elem, out, indent + 1);
-        out.push_str(",\n");
+        out.push(',');
+        if let Some(Some(trailing)) = l.element_trivia.get(i).map(|t| &t.trailing) {
+            out.push_str(&format!(" //{trailing}"));
+        }
+        out.push('\n');
+    }
+    for decl in &l.trailing_trivia {
+        write_decl(decl, out, indent + 1, &inner);
+        out.push('\n');
     }
     if let Some(el) = ellipsis {
         out.push_str(&inner);

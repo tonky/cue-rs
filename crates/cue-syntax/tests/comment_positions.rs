@@ -68,9 +68,24 @@ const POSITIONS: &[(&str, Fate, &str)] = &[
         "package p\n\na:\n\t// why\n\t1\n",
     ),
     (
-        "inside a list literal",
-        Dropped,
+        "inside a list literal, before the first element",
+        Kept,
         "package p\n\na: [\n\t// why\n\t1,\n\t2,\n]\n",
+    ),
+    (
+        "inside a list literal, between elements",
+        Kept,
+        "package p\n\na: [\n\t\"a\",\n\t// why\n\t\"b\",\n]\n",
+    ),
+    (
+        "inside a list literal, trailing on an element's line",
+        Kept,
+        "package p\n\na: [\n\t\"a\",\n\t\"b\", // why\n]\n",
+    ),
+    (
+        "inside a list literal, after the last element",
+        Kept,
+        "package p\n\na: [\n\t1,\n\t2,\n\t// why\n]\n",
     ),
     (
         "inside an expression",
@@ -171,6 +186,24 @@ fn the_shape_of_a_comment_is_preserved_verbatim() {
         "//// four slashes\n",
         "//!bang\n",
         "a: 1\n",
+    );
+    assert_eq!(formatted(src), src);
+}
+
+#[test]
+fn list_element_comments_and_blank_lines_round_trip() {
+    let src = concat!(
+        "package p\n",
+        "\n",
+        "values: [\n",
+        "\t// comment\n",
+        "\t\"a\",\n",
+        "\t\"b\", // trailing\n",
+        "\n",
+        "\t// second group\n",
+        "\t{pname: \"pytest\"},\n",
+        "\t// trailing block comment\n",
+        "]\n",
     );
     assert_eq!(formatted(src), src);
 }

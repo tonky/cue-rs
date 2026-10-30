@@ -118,12 +118,10 @@ pub enum Decl {
     Attribute(Attribute),
     /// A `//` comment, carrying the text after the slashes verbatim.
     ///
-    /// Comments travel in `decls` in source order rather than as trivia hanging off each
-    /// declaration, which is what keeps this to one new variant instead of a field on
-    /// `FieldDecl`, `Label`, `StructLit` and every visitor. The cost is the limit: only a
-    /// comment that stands where a declaration could stand is kept. One inside a list
-    /// literal, between an expression's operands, or trailing a declaration on its own
-    /// line is dropped, and `comment_positions.rs` names each of those.
+    /// Comments travel in `decls` (and in [`ListLit`]'s trivia) in source order rather
+    /// than hanging off every AST node. Comments between an expression's operands or
+    /// trailing a struct declaration on the same line are dropped; `comment_positions.rs`
+    /// names each position and its fate.
     Comment(String),
     /// One blank line between declarations. A run of them collapses to this.
     BlankLine,
@@ -320,6 +318,19 @@ pub struct StructLit {
     pub form: StructForm,
 }
 
+/// Comments and blank lines before a list element, plus any `//` comment trailing its line.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ListElementTrivia {
+    /// Comments (`Decl::Comment`) and blank lines (`Decl::BlankLine`) on the lines
+    /// above this element.
+    #[serde(default)]
+    pub leading: Vec<Decl>,
+    /// A `//` comment on the same line as the element (after the element or its comma),
+    /// carrying the text after `//` verbatim.
+    #[serde(default)]
+    pub trailing: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ListLit {
     pub elements: Vec<Expr>,
@@ -335,6 +346,23 @@ pub struct ListLit {
     pub open: bool,
     #[serde(default)]
     pub form: ListForm,
+    /// Per-element comments and blank lines, indexed in lockstep with `elements`.
+    #[serde(default)]
+    pub element_trivia: Vec<ListElementTrivia>,
+    /// Comments and blank lines after the last element (before `...` or `]`).
+    #[serde(default)]
+    pub trailing_trivia: Vec<Decl>,
+}
+
+impl ListLit {
+    /// Whether any comment or blank line was recorded inside the brackets.
+    pub fn has_trivia(&self) -> bool {
+        !self.trailing_trivia.is_empty()
+            || self
+                .element_trivia
+                .iter()
+                .any(|t| !t.leading.is_empty() || t.trailing.is_some())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
