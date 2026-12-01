@@ -1,6 +1,8 @@
 mod annotate;
 mod discovery;
 mod model;
+#[cfg(test)]
+mod tests;
 
 pub use model::{LoadOptions, ModuleInfo, OriginAnnotation};
 
@@ -263,7 +265,7 @@ impl PackageLoader {
         let mut files: Vec<PathBuf> = read_dir
             .into_iter()
             .filter(|path| {
-                fs.is_file(path) && path.extension().and_then(|s| s.to_str()) == Some("cue")
+                path.extension().and_then(|s| s.to_str()) == Some("cue") && fs.is_file(path)
             })
             .collect();
 
