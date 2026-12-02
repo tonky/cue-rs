@@ -136,3 +136,66 @@ fn shared_scalar_payloads_keep_distinct_metadata_owners() {
         "s":"same", "t":"same", "u":3, "v":4})
     );
 }
+
+#[test]
+fn imported_alias_matching_field_name_does_not_ping_pong_rederive() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("cue.mod")).unwrap();
+    std::fs::create_dir_all(dir.path().join("tools")).unwrap();
+    std::fs::write(
+        dir.path().join("cue.mod/module.cue"),
+        "module: \"example.com@v0\"\nlanguage: { version: \"v0.16.1\" }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("tools/tools.cue"),
+        "package tools\nNode: {name: \"node\"}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("main.cue"),
+        r#"package main
+
+import "example.com/tools"
+
+#Entry: {
+	name: string
+	input?: string
+	derived?: string
+}
+
+#Derived: {
+	name: string
+	input: string
+	derived: "val-\(input)"
+}
+
+#Profile: {
+	tools?: [...#Entry] | *[]
+}
+
+profile: #Profile & {
+	tools: [
+		tools.Node,
+		#Derived & {name: "d", input: "ok"},
+	]
+}
+"#,
+    )
+    .unwrap();
+
+    let (evaluator, root) =
+        cue_eval::PackageLoader::load_file(dir.path().join("main.cue")).unwrap();
+    let json = evaluator.to_json(root).unwrap();
+    assert_eq!(json["profile"]["tools"][0]["name"], "node");
+    assert_eq!(json["profile"]["tools"][1]["derived"], "val-ok");
+    assert_eq!(
+        evaluator.unsettled, 0,
+        "import alias colliding with field name must settle without hitting MAX_REDERIVE_SWEEPS"
+    );
+    assert!(
+        evaluator.derivations < 50,
+        "expected bounded derivations, got {}",
+        evaluator.derivations
+    );
+}

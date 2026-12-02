@@ -1208,7 +1208,7 @@ impl<'a> RelaxationLoop<'a> {
             changed |= descent.wrote;
             moved.extend(descent.moved);
 
-            let sweep = self.rederive_sweep(s, &order, &moved)?;
+            let sweep = self.rederive_sweep(s, &order, &moved, visiting)?;
             changed |= sweep.wrote;
             // A declaration the struct could not decide before reads what the
             // merge moved too. What it generates now moves in turn.
@@ -1356,6 +1356,7 @@ impl<'a> RelaxationLoop<'a> {
         s: &mut StructValue,
         order: &[(Section, String)],
         moved: &HashSet<String>,
+        visiting: &mut HashSet<ValueId>,
     ) -> Result<Sweep, EvalError> {
         // Within the sweep a name that moves counts immediately, so a field
         // later in the order sees it without waiting for the next sweep.
@@ -1371,6 +1372,7 @@ impl<'a> RelaxationLoop<'a> {
             let Some(val) = self.derive_field(&entry, s, *section, name)? else {
                 continue;
             };
+            let val = self.rederive_value(val, visiting)?;
             if val == entry.val {
                 continue;
             }
